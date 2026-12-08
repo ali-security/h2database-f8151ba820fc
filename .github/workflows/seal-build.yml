@@ -1,0 +1,44 @@
+name: seal-build
+
+# Build-and-pack only: H2's test suite runs on Travis (.travis.yml).
+on:
+  workflow_dispatch: {}
+
+env:
+  # actions/setup-java no longer serves Java 7, so install the Azul Zulu 7 JDK
+  # (the line the public jar was built with: Created-By 1.7.0_80) directly.
+  SEAL_JDK_URL: https://cdn.azul.com/zulu/bin/zulu7.56.0.11-ca-jdk7.0.352-linux_x64.tar.gz
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache JDK 7 and ext dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/seal-jdk
+            h2/ext
+          key: seal-jdk7-ext-${{ hashFiles('seal-fetch-ext.sh') }}
+      - name: Install JDK 7
+        run: |
+          if [ ! -x "$HOME/seal-jdk/bin/javac" ]; then
+            mkdir -p "$HOME/seal-jdk"
+            curl -fsSL --retry 5 "$SEAL_JDK_URL" | tar -xz -C "$HOME/seal-jdk" --strip-components=1
+          fi
+          echo "JAVA_HOME=$HOME/seal-jdk" >> "$GITHUB_ENV"
+          echo "$HOME/seal-jdk/bin" >> "$GITHUB_PATH"
+      - name: Fetch ext dependencies
+        run: |
+          java -version
+          sh ./seal-fetch-ext.sh h2/ext
+      - name: Build jar
+        working-directory: h2
+        run: ./build.sh jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h2-jar
+          path: h2/bin/h2-1.4.198.jar
+          if-no-files-found: error

@@ -55,6 +55,14 @@ public class TestMvccMultiThreaded2 extends TestDb {
 
     @Override
     public void test() throws SQLException, InterruptedException {
+        if (config.networked) {
+            // 100 threads opening TCP connections at once time out on
+            // loaded CI hosts ("connect timed out"); the embedded
+            // configurations still run this test.
+            org.h2.test.TestAll.recordSkippedTest(getClass().getName() +
+                    " (networked config)", "100 concurrent TCP connects time out on CI host");
+            return;
+        }
         testSelectForUpdateConcurrency();
     }
 

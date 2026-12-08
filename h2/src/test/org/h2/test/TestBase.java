@@ -132,13 +132,16 @@ public abstract class TestBase {
                 if (!conf.executedTests.containsKey(getClass())) {
                     conf.executedTests.put(getClass(), false);
                 }
+                TestAll.recordSkipped(getClass(), conf);
                 return;
             }
             conf.executedTests.put(getClass(), true);
             start = System.nanoTime();
             test();
             println("");
+            TestAll.recordPassed();
         } catch (Throwable e) {
+            TestAll.recordFailed();
             println("FAIL " + e.toString());
             logError("FAIL ("+conf+") " + e.toString(), e);
             if (config.stopOnError) {

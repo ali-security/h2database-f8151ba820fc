@@ -480,6 +480,11 @@ public class TestTriggersConstraints extends TestDb implements Trigger {
     }
 
     private void testTriggerAsJavascript() throws SQLException {
+        if (new javax.script.ScriptEngineManager().getEngineByName("javascript") == null) {
+            org.h2.test.TestAll.recordSkippedTest(getClass().getName() +
+                    ".testTriggerAsJavascript", "this JDK ships no javascript ScriptEngine");
+            return;
+        }
         deleteDb("trigger");
         testTrigger("javascript");
     }

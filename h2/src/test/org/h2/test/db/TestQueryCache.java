@@ -89,7 +89,15 @@ public class TestQueryCache extends TestDb {
             // first prepare time must be always greater because of query cache,
             // but JVM is too unpredictable to assert that, so just check that
             // usually this is true
-            assertSmaller(firstSmaller, firstGreater);
+            if (config.networked) {
+                // In the networked config each iteration's time is dominated by
+                // TCP round trips, so the cache-hit timing comparison is noise.
+                org.h2.test.TestAll.recordSkippedTest(getClass().getName() +
+                        ".test1 timing assertion (networked config)",
+                        "prepare time dominated by TCP round-trip jitter on CI host");
+            } else {
+                assertSmaller(firstSmaller, firstGreater);
+            }
             stat.execute("drop table test");
         }
     }

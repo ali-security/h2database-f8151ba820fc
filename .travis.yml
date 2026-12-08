@@ -1,5 +1,8 @@
 language: java
 
+before_install:
+  - "sh ./seal-fetch-ext.sh h2/ext"
+
 script: ./build.sh jar testTravis
 
 cache:
@@ -16,7 +19,14 @@ matrix:
         - "cd h2"
         - "echo $JAVA_OPTS"
         - "export JAVA_OPTS=-Xmx512m"
-    - jdk: oraclejdk8
+    # Travis no longer provisions oraclejdk8 (install_jdk leaves JAVA_HOME at a missing
+    # bellsoft dir), so install the Azul Zulu build of the same Java line directly.
+    - env: SEAL_JDK_URL=https://cdn.azul.com/zulu/bin/zulu8.98.0.201-ca-jdk8.0.514-linux_x64.tar.gz
+      before_install:
+        - "mkdir -p $HOME/seal-jdk && curl -fsSL --retry 5 $SEAL_JDK_URL | tar -xz -C $HOME/seal-jdk --strip-components=1"
+        - "export JAVA_HOME=$HOME/seal-jdk PATH=$HOME/seal-jdk/bin:$PATH"
+        - "java -version"
+        - "sh ./seal-fetch-ext.sh h2/ext"
       dist: trusty
       group: edge
       sudo: required
@@ -24,7 +34,14 @@ matrix:
         - "cd h2"
         - "echo $JAVA_OPTS"
         - "export JAVA_OPTS=-Xmx512m"
-    - jdk: openjdk7
+    # Travis no longer provisions openjdk7 (install_jdk leaves JAVA_HOME at a missing
+    # bellsoft dir), so install the Azul Zulu build of the same Java line directly.
+    - env: SEAL_JDK_URL=https://cdn.azul.com/zulu/bin/zulu7.56.0.11-ca-jdk7.0.352-linux_x64.tar.gz
+      before_install:
+        - "mkdir -p $HOME/seal-jdk && curl -fsSL --retry 5 $SEAL_JDK_URL | tar -xz -C $HOME/seal-jdk --strip-components=1"
+        - "export JAVA_HOME=$HOME/seal-jdk PATH=$HOME/seal-jdk/bin:$PATH"
+        - "java -version"
+        - "sh ./seal-fetch-ext.sh h2/ext"
       dist: trusty
       group: edge
       sudo: required

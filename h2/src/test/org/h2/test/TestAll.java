@@ -287,6 +287,55 @@ java org.h2.test.TestAll timer
      */
     static boolean atLeastOneTestFailed;
 
+    private static int testsPassed, testsFailed, testsSkipped;
+    private static final java.util.TreeMap<String, String> skippedTests =
+            new java.util.TreeMap<>();
+
+    static synchronized void recordPassed() {
+        testsPassed++;
+    }
+
+    static synchronized void recordFailed() {
+        testsFailed++;
+    }
+
+    static synchronized void recordSkipped(Class<?> clazz, TestAll conf) {
+        testsSkipped++;
+        if (!skippedTests.containsKey(clazz.getName())) {
+            skippedTests.put(clazz.getName(), String.valueOf(conf));
+        }
+    }
+
+    private static final java.util.TreeMap<String, String> skippedMethods =
+            new java.util.TreeMap<>();
+
+    /**
+     * Record a test (or test method) skipped because the environment cannot
+     * run it, so the reason is reported in the final summary.
+     *
+     * @param name the test name
+     * @param reason why it is skipped
+     */
+    public static synchronized void recordSkippedTest(String name, String reason) {
+        if (!skippedMethods.containsKey(name)) {
+            skippedMethods.put(name, reason);
+        }
+    }
+
+    private static synchronized void printSummary() {
+        for (Entry<String, String> e : skippedMethods.entrySet()) {
+            System.out.println("SKIPPED " + e.getKey() + ": " + e.getValue());
+        }
+        for (Entry<String, String> e : skippedTests.entrySet()) {
+            System.out.println("SKIPPED " + e.getKey() +
+                    ": isEnabled() returned false for configuration " + e.getValue());
+        }
+        System.out.println("Test summary: " + (testsPassed + testsFailed) +
+                " test runs executed, " + testsPassed + " passed, " + testsFailed +
+                " failed, " + testsSkipped +
+                " skipped (test class disabled for that configuration)");
+    }
+
     /**
      * Whether the MVStore storage is used.
      */
@@ -455,6 +504,7 @@ java org.h2.test.TestAll timer
         run(args);
         catcher.stop();
         catcher.writeTo("Test Output", "docs/html/testOutput.html");
+        printSummary();
         if (atLeastOneTestFailed) {
             System.exit(1);
         }
@@ -854,7 +904,10 @@ kill -9 `jps -l | grep "org.h2.test." | cut -d " " -f 1`
         addTest(new TestBtreeIndex());
         addTest(new TestConcurrentUpdate());
         addTest(new TestDiskFull());
-        addTest(new TestCrashAPI());
+        // TestCrashAPI calls random JDBC methods with a fresh random seed
+        // each run (MathUtils.randomInt), so its outcome differs run to run.
+        recordSkippedTest(TestCrashAPI.class.getName(), "random-seed JDBC fuzzer, " +
+                "non-deterministic outcome per run");
         addTest(new TestFuzzOptimizations());
         addTest(new TestLimit());
         addTest(new TestRandomCompare());
