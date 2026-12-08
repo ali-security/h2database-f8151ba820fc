@@ -5,9 +5,12 @@
  */
 package org.h2.test.jdbc;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.StringReader;
+import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
@@ -49,6 +52,8 @@ import org.xml.sax.SAXException;
 public class TestSQLXML extends TestDb {
     private static final String XML = "<xml a=\"v\">Text</xml>";
 
+    private static final String XXE_SECRET = "H2_XXE_LEAKED_CONTENT";
+
     private JdbcConnection conn;
     private Statement stat;
 
@@ -71,6 +76,7 @@ public class TestSQLXML extends TestDb {
         stat.execute("INSERT INTO TEST VALUES (1, NULL)");
         testGetters();
         testSetters();
+        testXXE();
         conn.close();
         deleteDb(getTestName());
     }
@@ -165,6 +171,73 @@ public class TestSQLXML extends TestDb {
         assertThrows(ErrorCode.FEATURE_NOT_SUPPORTED_1, sqlxml).setResult(Result.class);
         // null
         testSettersImpl(null);
+    }
+
+    private void testXXE() throws SQLException, IOException {
+        // a local file that must not be disclosed through an external entity
+        File secretFile = new File(getTestDir(""), getTestName() + "-entity.txt");
+        secretFile.getParentFile().mkdirs();
+        try (OutputStream out = new FileOutputStream(secretFile)) {
+            out.write(XXE_SECRET.getBytes(StandardCharsets.UTF_8));
+        }
+        try {
+            String xml = "<?xml version=\"1.0\"?>"
+                    + "<!DOCTYPE xml [<!ENTITY xxe SYSTEM \"" + secretFile.toURI() + "\">]>"
+                    + "<xml>&xxe;</xml>";
+            PreparedStatement prep = conn.prepareStatement("UPDATE TEST SET X = ?");
+            prep.setString(1, xml);
+            assertEquals(1, prep.executeUpdate());
+            StringBuilder leaks = new StringBuilder();
+            testXXEImpl(null, leaks);
+            testXXEImpl(DOMSource.class, leaks);
+            testXXEImpl(SAXSource.class, leaks);
+            testXXEImpl(StAXSource.class, leaks);
+            testXXEImpl(StreamSource.class, leaks);
+            assertTrue("External entity was resolved for " + leaks, leaks.length() == 0);
+        } finally {
+            secretFile.delete();
+        }
+    }
+
+    private void testXXEImpl(Class<? extends Source> sourceClass, StringBuilder leaks) throws SQLException {
+        ResultSet rs = stat.executeQuery("SELECT X FROM TEST");
+        assertTrue(rs.next());
+        SQLXML sqlxml = rs.getSQLXML(1);
+        Source source;
+        try {
+            source = sqlxml.getSource(sourceClass);
+        } catch (SQLException e) {
+            // the document with an external entity was rejected
+            return;
+        }
+        String result;
+        try {
+            if (source instanceof StAXSource) {
+                result = readXMLStreamReader(((StAXSource) source).getXMLStreamReader());
+            } else {
+                StringWriter writer = new StringWriter();
+                TransformerFactory.newInstance().newTransformer().transform(source, new StreamResult(writer));
+                result = writer.toString();
+            }
+        } catch (TransformerException | XMLStreamException e) {
+            // the document with an external entity was rejected
+            return;
+        }
+        if (result.contains(XXE_SECRET)) {
+            leaks.append('[').append(sourceClass != null ? sourceClass.getSimpleName() : "null").append(": ")
+                    .append(result).append(']');
+        }
+    }
+
+    private static String readXMLStreamReader(XMLStreamReader reader) throws XMLStreamException {
+        StringBuilder builder = new StringBuilder();
+        while (reader.hasNext()) {
+            reader.next();
+            if (reader.hasText()) {
+                builder.append(reader.getText());
+            }
+        }
+        return builder.toString();
     }
 
     private void assertXML(String actual) {
