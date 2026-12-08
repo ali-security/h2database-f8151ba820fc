@@ -36,10 +36,12 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 import java.util.Random;
 import java.util.UUID;
 import org.h2.api.ErrorCode;
 import org.h2.engine.SysProperties;
+import org.h2.server.web.WebServer;
 import org.h2.store.FileLister;
 import org.h2.store.fs.FileUtils;
 import org.h2.test.TestBase;
@@ -97,6 +99,7 @@ public class TestTools extends TestDb {
         testTcpServerWithoutPort();
         testConsole();
         testJdbcDriverUtils();
+        testWebServerForbidCreation();
         testWrongServer();
         testDeleteFiles();
         testScriptRunscriptLob();
@@ -525,6 +528,66 @@ public class TestTools extends TestDb {
         } catch (SQLException e) {
             assertEquals("08001", e.getSQLState());
             assertEquals("Only java scheme is supported for JNDI lookups", e.getMessage());
+        }
+        try {
+            JdbcUtils.getConnection("org.h2.Driver", "jdbc:h2:mem:", "sa", "", true);
+            fail("Expected SQLException: " + ErrorCode.DATABASE_NOT_FOUND_1);
+        } catch (SQLException e) {
+            assertEquals(ErrorCode.DATABASE_NOT_FOUND_1, e.getErrorCode());
+        }
+        // settings in the URL must not be able to re-enable database creation
+        try {
+            JdbcUtils.getConnection("org.h2.Driver", "jdbc:h2:mem:cve23221;IFEXISTS=FALSE", "sa", "", true);
+            fail("Expected SQLException: " + ErrorCode.DATABASE_NOT_FOUND_1);
+        } catch (SQLException e) {
+            assertEquals(ErrorCode.DATABASE_NOT_FOUND_1, e.getErrorCode());
+        }
+        // neither must settings in the connection properties
+        try {
+            Properties prop = new Properties();
+            prop.setProperty("user", "sa");
+            prop.setProperty("password", "");
+            prop.setProperty("IFEXISTS", "FALSE");
+            JdbcUtils.getConnection("", "jdbc:h2:mem:cve23221", prop, true);
+            fail("Expected SQLException: " + ErrorCode.DATABASE_NOT_FOUND_1);
+        } catch (SQLException e) {
+            assertEquals(ErrorCode.DATABASE_NOT_FOUND_1, e.getErrorCode());
+        }
+    }
+
+    private void testWebServerForbidCreation() throws Exception {
+        // CVE-2022-23221: the H2 Console must not create a database when
+        // ifExists is enabled, even if the URL tries to neutralize the
+        // setting (a trailing backslash escaping the appended setting,
+        // or an explicit IFEXISTS=FALSE)
+        WebServer web = new WebServer();
+        Method getConnection = WebServer.class.getDeclaredMethod("getConnection",
+                String.class, String.class, String.class, String.class);
+        getConnection.setAccessible(true);
+        String[] names = { "cve23221a", "cve23221b" };
+        String[] urls = {
+                "jdbc:h2:mem:" + names[0] + ";DB_CLOSE_DELAY=-1;INIT=CREATE TABLE PWNED(ID INT)\\",
+                "jdbc:h2:mem:" + names[1] + ";DB_CLOSE_DELAY=-1;IFEXISTS=FALSE" };
+        for (String url : urls) {
+            try {
+                Connection conn = (Connection) getConnection.invoke(web, "org.h2.Driver", url, "sa", "");
+                conn.close();
+                fail("Expected SQLException: " + ErrorCode.DATABASE_NOT_FOUND_1 + " for " + url);
+            } catch (InvocationTargetException e) {
+                Throwable cause = e.getCause();
+                assertTrue(cause instanceof SQLException);
+                assertEquals(ErrorCode.DATABASE_NOT_FOUND_1, ((SQLException) cause).getErrorCode());
+            }
+        }
+        // the databases must not have been created
+        for (String name : names) {
+            try {
+                JdbcUtils.getConnection("org.h2.Driver", "jdbc:h2:mem:" + name + ";IFEXISTS=TRUE", "sa", "")
+                        .close();
+                fail("Database " + name + " must not exist");
+            } catch (SQLException e) {
+                assertEquals(ErrorCode.DATABASE_NOT_FOUND_1, e.getErrorCode());
+            }
         }
     }
 

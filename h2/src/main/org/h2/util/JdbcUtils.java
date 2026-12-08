@@ -20,7 +20,9 @@ import javax.sql.DataSource;
 import org.h2.api.CustomDataTypesHandler;
 import org.h2.api.ErrorCode;
 import org.h2.api.JavaObjectSerializer;
+import org.h2.engine.Constants;
 import org.h2.engine.SysProperties;
+import org.h2.jdbc.JdbcConnection;
 import org.h2.message.DbException;
 import org.h2.store.DataHandler;
 import org.h2.util.Utils.ClassFactory;
@@ -264,6 +266,21 @@ public class JdbcUtils {
      */
     public static Connection getConnection(String driver, String url,
             String user, String password) throws SQLException {
+        return getConnection(driver, url, user, password, false);
+    }
+
+    /**
+     * Open a new database connection with the given settings.
+     *
+     * @param driver the driver class name
+     * @param url the database URL
+     * @param user the user name
+     * @param password the password
+     * @param forbidCreation whether database creation is forbidden
+     * @return the database connection
+     */
+    public static Connection getConnection(String driver, String url,
+            String user, String password, boolean forbidCreation) throws SQLException {
         Properties prop = new Properties();
         if (user != null) {
             prop.setProperty("user", user);
@@ -271,7 +288,7 @@ public class JdbcUtils {
         if (password != null) {
             prop.setProperty("password", password);
         }
-        return getConnection(driver, url, prop);
+        return getConnection(driver, url, prop, forbidCreation);
     }
 
     /**
@@ -284,6 +301,23 @@ public class JdbcUtils {
      */
     public static Connection getConnection(String driver, String url,
             Properties prop) throws SQLException {
+        return getConnection(driver, url, prop, false);
+    }
+
+    /**
+     * Open a new database connection with the given settings.
+     *
+     * @param driver the driver class name
+     * @param url the database URL
+     * @param prop the properties containing at least the user name and password
+     * @param forbidCreation whether database creation is forbidden
+     * @return the database connection
+     */
+    public static Connection getConnection(String driver, String url,
+            Properties prop, boolean forbidCreation) throws SQLException {
+        if (forbidCreation && url.startsWith(Constants.START_URL)) {
+            return new JdbcConnection(url, prop, forbidCreation);
+        }
         if (StringUtils.isNullOrEmpty(driver)) {
             JdbcUtils.load(url);
         } else {
